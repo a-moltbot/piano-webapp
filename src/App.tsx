@@ -32,7 +32,13 @@ function buildKeyDefs(): KeyDef[] {
 }
 
 export default function App() {
-  const engineRef = useRef(createPianoEngine());
+  // IMPORTANT: don't call createPianoEngine() during render.
+  // React re-renders often (hover/pressed/help) and that would create + connect new audio graphs repeatedly,
+  // causing distortion to ramp up over time.
+  const engineRef = useRef<ReturnType<typeof createPianoEngine> | null>(null);
+  if (!engineRef.current) {
+    engineRef.current = createPianoEngine();
+  }
   const keyDefs = useMemo(() => buildKeyDefs(), []);
 
   const [audioEnabled, setAudioEnabled] = useState(false);
@@ -56,7 +62,7 @@ export default function App() {
     // Prevent spamming Tone.start() from repeated key presses.
     try {
       if (!startInFlight.current) {
-        startInFlight.current = engineRef.current.start();
+        startInFlight.current = engineRef.current!.start();
       }
       await startInFlight.current;
       setAudioEnabled(true);
@@ -81,7 +87,7 @@ export default function App() {
 
     const note = noteFor(kd);
     activeNotesRef.current[phys] = note;
-    engineRef.current.noteOn(note);
+    engineRef.current!.noteOn(note);
     setPressed((p) => ({ ...p, [phys]: true }));
   };
 
@@ -91,14 +97,14 @@ export default function App() {
 
     const note = activeNotesRef.current[phys] ?? noteFor(kd);
     delete activeNotesRef.current[phys];
-    engineRef.current.noteOff(note);
+    engineRef.current!.noteOff(note);
     setPressed((p) => ({ ...p, [phys]: false }));
   };
 
   const releaseAll = () => {
     const active = activeNotesRef.current;
     for (const phys of Object.keys(active)) {
-      engineRef.current.noteOff(active[phys]);
+      engineRef.current!.noteOff(active[phys]);
       delete active[phys];
     }
     setPressed({});
@@ -152,7 +158,7 @@ export default function App() {
   }, [keyDefs, pressed, audioEnabled, transpose]);
 
   useEffect(() => {
-    return () => engineRef.current.dispose();
+    return () => engineRef.current?.dispose();
   }, []);
 
   const row = (rowKind: RowKind) => {
