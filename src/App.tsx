@@ -49,13 +49,34 @@ export default function App() {
 
   const noteFor = (kd: KeyDef) => transposeNoteName(kd.baseNote, transpose);
 
+  const startInFlight = useRef<Promise<void> | null>(null);
+
+  const ensureAudioStarted = async () => {
+    if (audioEnabled) return true;
+    // Prevent spamming Tone.start() from repeated key presses.
+    try {
+      if (!startInFlight.current) {
+        startInFlight.current = engineRef.current.start();
+      }
+      await startInFlight.current;
+      setAudioEnabled(true);
+      return true;
+    } catch {
+      // Browser refused (not a valid user gesture). Keep audio disabled.
+      return false;
+    } finally {
+      startInFlight.current = null;
+    }
+  };
+
   const press = async (kd: KeyDef) => {
     const phys = kd.physical;
     if (pressed[phys]) return;
 
-    if (!audioEnabled) {
-      await engineRef.current.start();
-      setAudioEnabled(true);
+    const ok = await ensureAudioStarted();
+    if (!ok) {
+      // Require explicit click/tap on the Enable Audio button.
+      return;
     }
 
     const note = noteFor(kd);
@@ -233,11 +254,13 @@ export default function App() {
             <button
               className="rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-sm hover:bg-white/15"
               onClick={async () => {
-                await engineRef.current.start();
-                setAudioEnabled(true);
+                const ok = await ensureAudioStarted();
+                if (!ok) {
+                  // no-op; browser will keep it suspended
+                }
               }}
             >
-              {audioEnabled ? "Audio enabled" : "Tap to enable audio"}
+              {audioEnabled ? "Audio enabled" : "Click to enable audio"}
             </button>
           </div>
         </div>
