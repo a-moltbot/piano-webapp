@@ -38,6 +38,8 @@ export default function App() {
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [transpose, setTranspose] = useState(0); // semitones from C
   const [pressed, setPressed] = useState<Record<string, boolean>>({});
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const transposeName = formatKeyName(transpose);
 
@@ -65,6 +67,18 @@ export default function App() {
     setPressed((p) => ({ ...p, [phys]: false }));
   };
 
+  const releaseAll = () => {
+    setPressed((p) => {
+      // Best-effort: release any notes that were down.
+      for (const kd of keyDefs) {
+        if (p[kd.physical]) {
+          engineRef.current.noteOff(noteFor(kd));
+        }
+      }
+      return {};
+    });
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
@@ -80,22 +94,33 @@ export default function App() {
         return;
       }
 
-      const kd = keyDefs.find((k) => k.physical === e.key.toLowerCase());
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const kd = keyDefs.find((d) => d.physical === k);
       if (!kd) return;
       void press(kd);
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      const kd = keyDefs.find((k) => k.physical === e.key.toLowerCase());
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const kd = keyDefs.find((d) => d.physical === k);
       if (!kd) return;
       release(kd);
     };
 
+    const onBlur = () => releaseAll();
+    const onVis = () => {
+      if (document.hidden) releaseAll();
+    };
+
     window.addEventListener("keydown", onKeyDown, { passive: false });
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, [keyDefs, pressed, audioEnabled, transpose]);
 
@@ -109,29 +134,38 @@ export default function App() {
       <div className="grid grid-cols-7 gap-2">
         {keys.map((k) => {
           const isDown = !!pressed[k.physical];
+          const showDetails = helpOpen || hovered === k.physical;
           return (
             <button
               key={`${rowKind}-${k.physical}`}
               className={
-                "select-none rounded-2xl border border-white/10 px-3 py-6 text-left shadow-sm active:scale-[0.99] " +
+                "relative select-none rounded-2xl border border-white/10 px-3 py-6 text-left shadow-sm active:scale-[0.99] " +
                 (isDown
                   ? "bg-white/20"
                   : rowKind === "mid"
                   ? "bg-white/10"
                   : "bg-white/5 hover:bg-white/10")
               }
+              onPointerEnter={() => setHovered(k.physical)}
+              onPointerLeave={() => {
+                setHovered((h) => (h === k.physical ? null : h));
+                release(k);
+              }}
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId);
                 void press(k);
               }}
               onPointerUp={() => release(k)}
               onPointerCancel={() => release(k)}
-              onPointerLeave={() => release(k)}
             >
               <div className="text-lg font-semibold">{k.solfege}</div>
-              <div className="mt-1 text-xs opacity-80">
-                {k.physical.toUpperCase()} • {noteFor(k)}
-              </div>
+              {showDetails ? (
+                <div className="mt-1 text-xs opacity-80">
+                  {k.physical.toUpperCase()} • {noteFor(k)}
+                </div>
+              ) : (
+                <div className="mt-1 text-xs opacity-40">&nbsp;</div>
+              )}
             </button>
           );
         })}
@@ -154,16 +188,38 @@ export default function App() {
         </header>
 
         <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-sm leading-relaxed">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 opacity-90">
-            <span>Rows: Z/X/C/B/N/M/, (−1 octave) • A/S/D/H/J/K/L (C4) • Q/W/E/Y/U/I/O (+1 octave)</span>
-            <span>Arrow keys: transpose semitone (default C)</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="opacity-90">Arrow keys transpose (default C).</div>
+            <button
+              className="rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-sm hover:bg-white/15"
+              onClick={() => setHelpOpen((v) => !v)}
+            >
+              {helpOpen ? "Hide help" : "Help"}
+            </button>
           </div>
-          <div className="mt-2 flex gap-2">
+
+          {helpOpen ? (
+            <div className="mt-2 space-y-1 text-xs opacity-80">
+              <div>Keybinds:</div>
+              <div>+1 octave: Q W E U I O P</div>
+              <div>C4 row: A S D J K L ;</div>
+              <div>-1 octave: Z X C M , . /</div>
+              <div className="pt-1">Tip: hover (or long-press) keys to see note labels.</div>
+            </div>
+          ) : null}
+
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               className="rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-sm hover:bg-white/15"
               onClick={() => setTranspose(0)}
             >
               Reset to C
+            </button>
+            <button
+              className="rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-sm hover:bg-white/15"
+              onClick={() => releaseAll()}
+            >
+              Panic (stop notes)
             </button>
             <button
               className="rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-sm hover:bg-white/15"

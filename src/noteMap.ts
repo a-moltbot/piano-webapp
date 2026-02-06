@@ -37,7 +37,8 @@ export const SOLFEGE: Array<{ solfege: string; note: string }> = [
 ];
 
 export const KEY_LAYOUT = {
-  high: ["q", "w", "e", "y", "u", "i", "o"],
-  mid: ["a", "s", "d", "h", "j", "k", "l"],
-  low: ["z", "x", "c", "b", "n", "m", ","],
+  // 7 notes (Do..Ti)
+  high: ["q", "w", "e", "u", "i", "o", "p"],
+  mid: ["a", "s", "d", "j", "k", "l", ";"],
+  low: ["z", "x", "c", "m", ",", ".", "/"],
 } as const;

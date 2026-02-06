@@ -21,25 +21,28 @@ export function createPianoEngine(): PianoEngine {
 
   // A simple, bright electric-ish timbre without external samples.
   // PolySynth typing varies across Tone versions; keep it simple and set params after.
-  const synth = new Tone.PolySynth(Tone.FMSynth).toDestination();
-  (synth as unknown as { maxPolyphony: number }).maxPolyphony = 12;
-  synth.volume.value = -8;
+  const synth = new Tone.PolySynth(Tone.FMSynth);
+  (synth as unknown as { maxPolyphony: number }).maxPolyphony = 10;
+  // Leave headroom; mobile speakers clip easily.
+  synth.volume.value = -16;
 
   // Voice params (electric-ish)
   synth.set({
     harmonicity: 2,
     modulationIndex: 10,
     oscillator: { type: "sine" },
-    envelope: { attack: 0.001, decay: 0.1, sustain: 0.4, release: 0.4 },
+    envelope: { attack: 0.001, decay: 0.08, sustain: 0.35, release: 0.25 },
     modulation: { type: "square" },
-    modulationEnvelope: { attack: 0.002, decay: 0.2, sustain: 0.2, release: 0.2 },
+    modulationEnvelope: { attack: 0.002, decay: 0.18, sustain: 0.2, release: 0.18 },
   });
 
-  // Gentle stereo + warmth.
+  // FX chain with safety limiter to avoid crackles / dropouts when polyphony stacks.
   const chorus = new Tone.Chorus(3, 2.5, 0.15).start();
   const filter = new Tone.Filter(8000, "lowpass");
+  const compressor = new Tone.Compressor({ threshold: -18, ratio: 6, attack: 0.003, release: 0.12 });
+  const limiter = new Tone.Limiter(-1);
 
-  synth.chain(chorus, filter, Tone.Destination);
+  synth.chain(chorus, filter, compressor, limiter, Tone.Destination);
 
   let started = false;
 
@@ -61,6 +64,8 @@ export function createPianoEngine(): PianoEngine {
       synth.dispose();
       chorus.dispose();
       filter.dispose();
+      compressor.dispose();
+      limiter.dispose();
     },
   };
 }
