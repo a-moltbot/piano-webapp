@@ -38,6 +38,10 @@ export default function App() {
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [transpose, setTranspose] = useState(0); // semitones from C
   const [pressed, setPressed] = useState<Record<string, boolean>>({});
+  // Important: remember the exact note we attacked per physical key.
+  // Otherwise, changing transpose while holding a key will "release" the wrong note,
+  // leaking voices until the graph overloads (crackle -> silence).
+  const activeNotesRef = useRef<Record<string, string>>({});
   const [hovered, setHovered] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -55,6 +59,7 @@ export default function App() {
     }
 
     const note = noteFor(kd);
+    activeNotesRef.current[phys] = note;
     engineRef.current.noteOn(note);
     setPressed((p) => ({ ...p, [phys]: true }));
   };
@@ -62,21 +67,20 @@ export default function App() {
   const release = (kd: KeyDef) => {
     const phys = kd.physical;
     if (!pressed[phys]) return;
-    const note = noteFor(kd);
+
+    const note = activeNotesRef.current[phys] ?? noteFor(kd);
+    delete activeNotesRef.current[phys];
     engineRef.current.noteOff(note);
     setPressed((p) => ({ ...p, [phys]: false }));
   };
 
   const releaseAll = () => {
-    setPressed((p) => {
-      // Best-effort: release any notes that were down.
-      for (const kd of keyDefs) {
-        if (p[kd.physical]) {
-          engineRef.current.noteOff(noteFor(kd));
-        }
-      }
-      return {};
-    });
+    const active = activeNotesRef.current;
+    for (const phys of Object.keys(active)) {
+      engineRef.current.noteOff(active[phys]);
+      delete active[phys];
+    }
+    setPressed({});
   };
 
   useEffect(() => {
@@ -85,11 +89,13 @@ export default function App() {
 
       if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
         e.preventDefault();
+        releaseAll();
         setTranspose((t) => t - 1);
         return;
       }
       if (e.key === "ArrowRight" || e.key === "ArrowUp") {
         e.preventDefault();
+        releaseAll();
         setTranspose((t) => t + 1);
         return;
       }
@@ -211,7 +217,10 @@ export default function App() {
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               className="rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-sm hover:bg-white/15"
-              onClick={() => setTranspose(0)}
+              onClick={() => {
+                releaseAll();
+                setTranspose(0);
+              }}
             >
               Reset to C
             </button>
